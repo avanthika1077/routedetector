@@ -14,6 +14,7 @@ export const users = pgTable('users', {
   uid: text('uid').notNull().unique(),
   email: text('email').notNull(),
   name: text('name').notNull(),
+  passwordHash: text('password_hash'),
   avatarUrl: text('avatar_url'),
   role: text('role').notNull().default('traveler'),
   vehicleName: text('vehicle_name').notNull().default('Subaru Outback Touring'),

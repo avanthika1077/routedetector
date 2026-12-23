@@ -11,38 +11,55 @@ export const DEMO_USER_UID = 'demo-traveler-corridorai';
 export const DEMO_USER_EMAIL = 'maya.lin@corridorai.example';
 export const DEMO_USER_NAME = 'Maya Lin';
 
-export interface DemoTokenPayload {
+export interface SessionTokenPayload {
   uid: string;
   email: string;
   name: string;
   exp: number;
-  kind: 'demo';
+  kind: 'demo' | 'email';
+}
+
+export type DemoTokenPayload = SessionTokenPayload;
+
+function signPayload(prefix: 'demo' | 'sess', payload: SessionTokenPayload): string {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`${prefix}.${body}`)
+    .digest('base64url');
+  return `${prefix}.${body}.${sig}`;
 }
 
 export function createDemoToken(): string {
-  const payload: DemoTokenPayload = {
+  return signPayload('demo', {
     uid: DEMO_USER_UID,
     email: DEMO_USER_EMAIL,
     name: DEMO_USER_NAME,
     exp: Date.now() + 1000 * 60 * 60 * 24,
     kind: 'demo',
-  };
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', getSigningSecret())
-    .update(body)
-    .digest('base64url');
-  return `demo.${body}.${sig}`;
+  });
 }
 
-export function verifyDemoToken(token: string): DemoTokenPayload | null {
-  if (!token.startsWith('demo.')) return null;
+export function createEmailSessionToken(uid: string, email: string, name: string): string {
+  return signPayload('sess', {
+    uid,
+    email,
+    name,
+    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+    kind: 'email',
+  });
+}
+
+export function verifySignedSessionToken(token: string): SessionTokenPayload | null {
+  const prefix = token.startsWith('demo.') ? 'demo' : token.startsWith('sess.') ? 'sess' : null;
+  if (!prefix) return null;
+
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [, body, sig] = parts;
   const expected = crypto
     .createHmac('sha256', getSigningSecret())
-    .update(body)
+    .update(`${prefix}.${body}`)
     .digest('base64url');
 
   const sigBuf = Buffer.from(sig);
@@ -51,11 +68,39 @@ export function verifyDemoToken(token: string): DemoTokenPayload | null {
   if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
 
   try {
-    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as DemoTokenPayload;
-    if (parsed.kind !== 'demo' || parsed.uid !== DEMO_USER_UID) return null;
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SessionTokenPayload;
     if (typeof parsed.exp !== 'number' || parsed.exp < Date.now()) return null;
+    if (prefix === 'demo' && (parsed.kind !== 'demo' || parsed.uid !== DEMO_USER_UID)) return null;
+    if (prefix === 'sess' && (parsed.kind !== 'email' || !parsed.uid || !parsed.email)) return null;
     return parsed;
   } catch {
     return null;
   }
+}
+
+export const verifyDemoToken = verifySignedSessionToken;
+
+export function hashPassword(password: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    crypto.scrypt(password, salt, 64, (err, derived) => {
+      if (err) return reject(err);
+      resolve(`${salt}:${derived.toString('hex')}`);
+    });
+  });
+}
+
+export function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const parts = storedHash.split(':');
+    if (parts.length !== 2) return resolve(false);
+    const [salt, hexKey] = parts;
+    if (!salt || !hexKey) return resolve(false);
+    crypto.scrypt(password, salt, 64, (err, derived) => {
+      if (err) return resolve(false);
+      const storedBuf = Buffer.from(hexKey, 'hex');
+      if (storedBuf.length !== derived.length) return resolve(false);
+      resolve(crypto.timingSafeEqual(storedBuf, derived));
+    });
+  });
 }

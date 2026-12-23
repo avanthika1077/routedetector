@@ -34,9 +34,12 @@ import {
 } from './src/db/seed-data.ts';
 import {
   createDemoToken,
+  createEmailSessionToken,
   DEMO_USER_EMAIL,
   DEMO_USER_NAME,
   DEMO_USER_UID,
+  hashPassword,
+  verifyPassword,
 } from './src/lib/demo-auth.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
@@ -115,6 +118,105 @@ app.post('/api/auth/demo', async (_req: Request, res: Response) => {
   } catch (error) {
     console.error('Demo login failed:', error);
     res.status(500).json({ error: 'Unable to start demo session.' });
+  }
+});
+
+const registerSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  email: z.string().trim().email().max(160),
+  password: z.string().min(6).max(128),
+});
+
+app.post('/api/auth/register', async (req: Request, res: Response) => {
+  try {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Enter your name, a valid email, and a password (6+ characters).' });
+      return;
+    }
+    const email = parsed.data.email.toLowerCase();
+    const [existing] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (existing) {
+      if (existing.passwordHash) {
+        res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+      } else {
+        res.status(409).json({ error: 'This email is already linked to Google Sign-In. Please continue with Google.' });
+      }
+      return;
+    }
+
+    const passwordHash = await hashPassword(parsed.data.password);
+    const uid = `email:${crypto.randomUUID()}`;
+    const [created] = await db
+      .insert(users)
+      .values({
+        uid,
+        email,
+        name: parsed.data.name,
+        passwordHash,
+        defaultDietary: JSON.stringify(['Vegetarian Options']),
+      })
+      .returning();
+
+    await ensureUserSeedTrips(created.id, created.name);
+    const token = createEmailSessionToken(created.uid, created.email, created.name);
+    res.status(201).json({
+      token,
+      user: mapUserRow(created, false),
+      providers: {
+        googleMapsClientConfigured: Boolean(process.env['VITE_GOOGLE_MAPS_API_KEY']),
+        googleMapsServerConfigured: Boolean(process.env['GOOGLE_MAPS_SERVER_API_KEY'] || process.env['VITE_GOOGLE_MAPS_API_KEY']),
+        geminiConfigured: Boolean(process.env['GEMINI_API_KEY'] && process.env['GEMINI_API_KEY'] !== 'MY_GEMINI_API_KEY'),
+        databaseConfigured: Boolean(process.env['SQL_HOST']),
+      },
+    });
+  } catch (error) {
+    console.error('Register failed:', error);
+    res.status(500).json({ error: 'Unable to create account right now. Please try again.' });
+  }
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email().max(160),
+  password: z.string().min(1).max(128),
+});
+
+app.post('/api/auth/login', async (req: Request, res: Response) => {
+  try {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Enter a valid email and password.' });
+      return;
+    }
+    const email = parsed.data.email.toLowerCase();
+    const [account] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (!account) {
+      res.status(401).json({ error: 'No account found for that email. Switch to Create Account to sign up.' });
+      return;
+    }
+    if (!account.passwordHash) {
+      res.status(401).json({ error: 'This account uses Google Sign-In. Click Continue with Google below.' });
+      return;
+    }
+    const valid = await verifyPassword(parsed.data.password, account.passwordHash);
+    if (!valid) {
+      res.status(401).json({ error: 'Incorrect password. Please try again.' });
+      return;
+    }
+    const token = createEmailSessionToken(account.uid, account.email, account.name);
+    res.json({
+      token,
+      user: mapUserRow(account, false),
+      providers: {
+        googleMapsClientConfigured: Boolean(process.env['VITE_GOOGLE_MAPS_API_KEY']),
+        googleMapsServerConfigured: Boolean(process.env['GOOGLE_MAPS_SERVER_API_KEY'] || process.env['VITE_GOOGLE_MAPS_API_KEY']),
+        geminiConfigured: Boolean(process.env['GEMINI_API_KEY'] && process.env['GEMINI_API_KEY'] !== 'MY_GEMINI_API_KEY'),
+        databaseConfigured: Boolean(process.env['SQL_HOST']),
+      },
+    });
+  } catch (error) {
+    console.error('Login failed:', error);
+    res.status(500).json({ error: 'Unable to sign in right now. Please try again.' });
   }
 });
 

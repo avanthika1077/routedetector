@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { adminAuth } from '../lib/firebase-admin.ts';
-import { verifyDemoToken } from '../lib/demo-auth.ts';
+import { verifySignedSessionToken } from '../lib/demo-auth.ts';
 
 export interface VerifiedSessionUser {
   uid: string;
@@ -31,24 +31,24 @@ export const requireAuth = async (
     return;
   }
 
-  // Check signed Demo Traveler session token first
-  if (token.startsWith('demo.')) {
-    const payload = verifyDemoToken(token);
+  // Verify signed server session token (email/password or demo traveler)
+  if (token.startsWith('demo.') || token.startsWith('sess.')) {
+    const payload = verifySignedSessionToken(token);
     if (!payload) {
-      res.status(401).json({ error: 'Demo session expired. Please sign in again.' });
+      res.status(401).json({ error: 'Your session expired. Please sign in again.' });
       return;
     }
     req.authUser = {
       uid: payload.uid,
       email: payload.email,
       name: payload.name,
-      isDemo: true,
+      isDemo: payload.kind === 'demo',
     };
     next();
     return;
   }
 
-  // Verify real Firebase Auth ID token via Google public certs
+  // Verify Firebase Auth ID token via Google public certs
   try {
     const decoded = await adminAuth.verifyIdToken(token);
     req.authUser = {

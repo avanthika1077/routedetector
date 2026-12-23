@@ -2,10 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   firebaseAuth,
-  loginWithEmail,
   loginWithGooglePopup,
   logoutFirebase,
-  registerWithEmail,
   requestPasswordReset,
 } from './firebase.ts';
 import type { UserProfileDTO } from './types.ts';
@@ -46,11 +44,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [providers, setProviders] = useState<ProviderStatus>(DEFAULT_PROVIDERS);
   const [loading, setLoading] = useState(true);
-  // Demo session token stays strictly in JS memory (never localStorage/sessionStorage)
-  const demoTokenRef = useRef<string | null>(null);
+  // Session token (email or demo) stays strictly in JS memory (never localStorage/sessionStorage)
+  const sessionTokenRef = useRef<string | null>(null);
 
   const getBearerToken = useCallback(async (): Promise<string | null> => {
-    if (demoTokenRef.current) return demoTokenRef.current;
+    if (sessionTokenRef.current) return sessionTokenRef.current;
     await firebaseAuth.authStateReady();
     if (firebaseAuth.currentUser) {
       return firebaseAuth.currentUser.getIdToken();
@@ -91,8 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(firebaseAuth, async (fbUser) => {
-      if (fbUser) {
-        demoTokenRef.current = null;
+      if (fbUser && !sessionTokenRef.current) {
         try {
           const token = await fbUser.getIdToken();
           const res = await fetch('/api/me', {
@@ -106,7 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
           console.error('Failed loading user profile:', err);
         }
-      } else if (!demoTokenRef.current) {
+      } else if (!sessionTokenRef.current) {
         setUser(null);
       }
       setLoading(false);
@@ -121,9 +118,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(data.error || 'Could not start demo session.');
     }
     const data = (await res.json()) as { token: string; user: UserProfileDTO };
-    demoTokenRef.current = data.token;
+    sessionTokenRef.current = data.token;
     setUser(data.user);
-    // Refresh provider status in background
     fetch('/api/me', { headers: { Authorization: `Bearer ${data.token}` } })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { providers?: ProviderStatus } | null) => {
@@ -133,35 +129,57 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signInGoogle = useCallback(async () => {
-    demoTokenRef.current = null;
+    sessionTokenRef.current = null;
     await loginWithGooglePopup();
     await refreshProfile();
   }, [refreshProfile]);
 
-  const signInEmail = useCallback(
-    async (email: string, password: string) => {
-      demoTokenRef.current = null;
-      await loginWithEmail(email, password);
-      await refreshProfile();
-    },
-    [refreshProfile],
-  );
+  const signInEmail = useCallback(async (email: string, password: string) => {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      token?: string;
+      user?: UserProfileDTO;
+      providers?: ProviderStatus;
+      error?: string;
+    };
+    if (!res.ok || !data.token || !data.user) {
+      throw new Error(data.error || 'Could not sign in. Please check your email and password.');
+    }
+    sessionTokenRef.current = data.token;
+    setUser(data.user);
+    if (data.providers) setProviders(data.providers);
+  }, []);
 
-  const signUpEmail = useCallback(
-    async (name: string, email: string, password: string) => {
-      demoTokenRef.current = null;
-      await registerWithEmail(name, email, password);
-      await refreshProfile();
-    },
-    [refreshProfile],
-  );
+  const signUpEmail = useCallback(async (name: string, email: string, password: string) => {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, email, password }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      token?: string;
+      user?: UserProfileDTO;
+      providers?: ProviderStatus;
+      error?: string;
+    };
+    if (!res.ok || !data.token || !data.user) {
+      throw new Error(data.error || 'Could not create account. Please try again.');
+    }
+    sessionTokenRef.current = data.token;
+    setUser(data.user);
+    if (data.providers) setProviders(data.providers);
+  }, []);
 
   const resetPassword = useCallback(async (email: string) => {
     await requestPasswordReset(email);
   }, []);
 
   const signOutUser = useCallback(async () => {
-    demoTokenRef.current = null;
+    sessionTokenRef.current = null;
     setUser(null);
     if (firebaseAuth.currentUser) {
       await logoutFirebase();
