@@ -12,7 +12,6 @@ import {
 import { AppShell } from '../components/AppShell.tsx';
 import { CorridorMap } from '../components/CorridorMap.tsx';
 import { Link, useRouter } from '../lib/router.tsx';
-import { useAuth } from '../lib/auth-context.tsx';
 import type { StopDTO } from '../lib/types.ts';
 
 const HERO_IMG = '/src/assets/images/hero_corridor_highway_1797955624249.jpg';
@@ -201,26 +200,12 @@ const SAMPLE_STOPS: StopDTO[] = [
 ];
 
 export function LandingPage() {
-  const { signInDemo, isAuthenticated } = useAuth();
   const { navigate } = useRouter();
   const [selectedStopId, setSelectedStopId] = useState<number>(4);
-  const [demoLoading, setDemoLoading] = useState(false);
   const [heroImgError, setHeroImgError] = useState(false);
 
-  const handleLaunchDemo = async () => {
-    if (isAuthenticated) {
-      navigate('/dashboard');
-      return;
-    }
-    setDemoLoading(true);
-    try {
-      await signInDemo();
-      navigate('/dashboard');
-    } catch {
-      navigate('/login');
-    } finally {
-      setDemoLoading(false);
-    }
+  const handleOpenWorkspace = () => {
+    navigate('/dashboard');
   };
 
   return (
@@ -243,22 +228,21 @@ export function LandingPage() {
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={handleLaunchDemo}
-                disabled={demoLoading}
-                className="inline-flex items-center gap-2 rounded-lg bg-spruce px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-spruce-hover cursor-pointer disabled:opacity-60"
+                onClick={handleOpenWorkspace}
+                className="inline-flex items-center gap-2 rounded-lg bg-spruce px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-spruce-hover cursor-pointer"
               >
-                <span>{isAuthenticated ? 'Open Trips Workspace' : demoLoading ? 'Opening Demo…' : 'Try Demo Workspace'}</span>
+                <span>Open Trips Workspace</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
               <Link
-                to={isAuthenticated ? '/settings' : '/signup'}
+                to="/settings"
                 className="inline-flex items-center rounded-lg border border-border-strong bg-white px-5 py-3 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle"
               >
-                {isAuthenticated ? 'Vehicle Preferences' : 'Create Account'}
+                Vehicle Preferences
               </Link>
             </div>
             <p className="mt-5 text-xs text-ink-muted">
-              No setup required for Demo Traveler · Persisted PostgreSQL workspace · Google Sign-In ready
+              Instant access · Persisted PostgreSQL workspace · Live Google Maps routing
             </p>
           </div>
 
@@ -416,7 +400,7 @@ export function LandingPage() {
           </div>
           <button
             type="button"
-            onClick={handleLaunchDemo}
+            onClick={handleOpenWorkspace}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-spruce hover:text-spruce-hover cursor-pointer"
           >
             <span>Open full editable workspace</span>

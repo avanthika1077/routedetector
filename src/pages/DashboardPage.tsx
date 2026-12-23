@@ -14,7 +14,7 @@ import { formatDistance, formatDuration, formatMoneyCompact } from '../lib/forma
 import type { TripSummaryDTO } from '../lib/types.ts';
 
 export function DashboardPage() {
-  const { authFetch, user, isAuthenticated, loading: authLoading } = useAuth();
+  const { authFetch, user } = useAuth();
   const { navigate } = useRouter();
 
   const [trips, setTrips] = useState<TripSummaryDTO[]>([]);
@@ -33,12 +33,7 @@ export function DashboardPage() {
   const [dayCount, setDayCount] = useState(2);
   const [vehicleType, setVehicleType] = useState<'gas' | 'ev' | 'hybrid'>(user?.vehicleType ?? 'gas');
   const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      navigate('/login', { replace: true });
-    }
-  }, [authLoading, isAuthenticated, navigate]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   const loadTrips = async () => {
     setLoading(true);
@@ -56,11 +51,9 @@ export function DashboardPage() {
   };
 
   useEffect(() => {
-    if (isAuthenticated) {
-      loadTrips();
-    }
+    loadTrips();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated]);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -115,8 +108,8 @@ export function DashboardPage() {
     }
   };
 
-  const handleDeleteTrip = async (tripId: number, tripTitle: string) => {
-    if (!window.confirm(`Delete "${tripTitle}" permanently?`)) return;
+  const handleDeleteTrip = async (tripId: number) => {
+    setConfirmDeleteId(null);
     const prev = trips;
     setTrips((list) => list.filter((t) => t.id !== tripId));
     try {
@@ -149,7 +142,10 @@ export function DashboardPage() {
           </div>
           <button
             type="button"
-            onClick={() => setWizardOpen(true)}
+            onClick={() => {
+              setVehicleType(user?.vehicleType ?? 'gas');
+              setWizardOpen(true);
+            }}
             className="inline-flex items-center gap-2 self-start rounded-lg bg-spruce px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-spruce-hover cursor-pointer sm:self-auto"
           >
             <Plus className="h-4 w-4" />
@@ -306,14 +302,33 @@ export function DashboardPage() {
                       <Link to={`/trips/${trip.id}/summary`} className="hover:text-ink">
                         Summary
                       </Link>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTrip(trip.id, trip.title)}
-                        className="text-ink-muted hover:text-flagged cursor-pointer"
-                        aria-label={`Delete ${trip.title}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {confirmDeleteId === trip.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTrip(trip.id)}
+                            className="rounded bg-flagged px-2 py-0.5 text-[11px] font-semibold text-white cursor-pointer"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="text-[11px] text-ink-muted hover:text-ink cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(trip.id)}
+                          className="text-ink-muted hover:text-flagged cursor-pointer"
+                          aria-label={`Delete ${trip.title}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -992,6 +992,7 @@ app.patch('/api/trips/:id/stops/:stopId', requireAuth, async (req: AuthRequest, 
     const schema = z.object({
       isLocked: z.boolean().optional(),
       placesVerified: z.boolean().optional(),
+      driverHandoff: z.boolean().optional(),
       durationMin: z.number().int().min(5).max(360).optional(),
       notes: z.string().max(500).optional(),
     });
@@ -1000,12 +1001,35 @@ app.patch('/api/trips/:id/stops/:stopId', requireAuth, async (req: AuthRequest, 
       res.status(400).json({ error: 'Invalid stop update.' });
       return;
     }
-    await db
+    const [updatedStop] = await db
       .update(stops)
       .set(parsed.data)
-      .where(and(eq(stops.id, stopId), eq(stops.tripId, tripId)));
+      .where(and(eq(stops.id, stopId), eq(stops.tripId, tripId)))
+      .returning();
 
-    await recalculateTripSchedules(tripId);
+    if (
+      parsed.data.durationMin !== undefined ||
+      parsed.data.placesVerified !== undefined ||
+      parsed.data.isLocked !== undefined
+    ) {
+      await recalculateTripSchedules(tripId);
+    } else if (parsed.data.driverHandoff !== undefined && updatedStop) {
+      const dayStops = await db
+        .select()
+        .from(stops)
+        .where(eq(stops.tripDayId, updatedStop.tripDayId))
+        .orderBy(asc(stops.orderIndex));
+      const firstHandoff = dayStops.find((s) => s.driverHandoff && !s.isClosed);
+      await db
+        .update(tripDays)
+        .set({
+          driverHandoffAt: firstHandoff
+            ? `${firstHandoff.name} (${firstHandoff.arrivalEta})`
+            : null,
+        })
+        .where(eq(tripDays.id, updatedStop.tripDayId));
+    }
+
     const detail = await getTripDetailById(tripId, dbUser.id, dbUser.email);
     if ('error' in detail) {
       res.status(detail.status).json({ error: detail.error });

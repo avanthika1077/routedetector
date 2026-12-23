@@ -2,9 +2,6 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 
 export type RouteMatch =
   | { page: 'landing' }
-  | { page: 'login' }
-  | { page: 'signup' }
-  | { page: 'forgot-password' }
   | { page: 'dashboard' }
   | { page: 'planner'; tripId: number }
   | { page: 'manage'; tripId: number }
@@ -15,9 +12,9 @@ export type RouteMatch =
 export function parseRoute(pathname: string): RouteMatch {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/') return { page: 'landing' };
-  if (clean === '/login') return { page: 'login' };
-  if (clean === '/signup') return { page: 'signup' };
-  if (clean === '/forgot-password') return { page: 'forgot-password' };
+  if (clean === '/login' || clean === '/signup' || clean === '/forgot-password') {
+    return { page: 'dashboard' };
+  }
   if (clean === '/dashboard') return { page: 'dashboard' };
   if (clean === '/settings') return { page: 'settings' };
 

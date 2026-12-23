@@ -18,7 +18,7 @@ function downloadFile(filename: string, content: string, mime: string) {
 }
 
 export function SummaryPage({ tripId }: { tripId: number }) {
-  const { authFetch, user, isAuthenticated, loading: authLoading } = useAuth();
+  const { authFetch, user } = useAuth();
   const { navigate } = useRouter();
 
   const [trip, setTrip] = useState<TripDetailDTO | null>(null);
@@ -29,34 +29,40 @@ export function SummaryPage({ tripId }: { tripId: number }) {
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
 
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      navigate('/login', { replace: true });
-    }
-  }, [authLoading, isAuthenticated, navigate]);
+  const units = user?.preferredUnits ?? 'mi';
+  const currency = user?.currency ?? 'USD';
 
   useEffect(() => {
-    if (!isAuthenticated) return;
     authFetch(`/api/trips/${tripId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { trip: TripDetailDTO } | null) => {
         if (d?.trip) {
           setTrip(d.trip);
-          setActualDistance(d.trip.actualDistanceMi ? String(d.trip.actualDistanceMi) : '');
+          setActualDistance(
+            d.trip.actualDistanceMi
+              ? String(
+                  units === 'km'
+                    ? Math.round(d.trip.actualDistanceMi * 1.60934 * 10) / 10
+                    : d.trip.actualDistanceMi,
+                )
+              : '',
+          );
           setHighlights(d.trip.highlightsNote || '');
           setStatus(d.trip.status);
         }
       })
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, isAuthenticated]);
+  }, [tripId]);
 
   const handleSaveWrapUp = async () => {
+    const parsedDist = actualDistance ? Number(actualDistance) : null;
+    const distanceMi = parsedDist !== null ? (units === 'km' ? parsedDist / 1.60934 : parsedDist) : null;
     const res = await authFetch(`/api/trips/${tripId}`, {
       method: 'PATCH',
       body: JSON.stringify({
         status,
-        actualDistanceMi: actualDistance ? Number(actualDistance) : null,
+        actualDistanceMi: distanceMi !== null ? Math.round(distanceMi * 10) / 10 : null,
         highlightsNote: highlights,
       }),
     });
@@ -96,9 +102,9 @@ export function SummaryPage({ tripId }: { tripId: number }) {
       `# ${trip.title}`,
       ``,
       `- Route: ${trip.origin} -> ${trip.destination}`,
-      `- Planned distance: ${trip.totalDistanceMi.toFixed(1)} mi`,
-      `- Actual distance: ${(trip.actualDistanceMi ?? trip.totalDistanceMi).toFixed(1)} mi`,
-      `- Total spend: $${trip.spentTotal.toFixed(2)} / $${trip.totalBudget.toFixed(2)} budget`,
+      `- Planned distance: ${formatDistance(trip.totalDistanceMi, units)}`,
+      `- Actual distance: ${formatDistance(trip.actualDistanceMi ?? trip.totalDistanceMi, units)}`,
+      `- Total spend: ${formatMoney(trip.spentTotal, currency)} / ${formatMoney(trip.totalBudget, currency)} budget`,
       `- Verified stops: ${trip.verifiedCount} / ${trip.stopCount}`,
       ``,
       `## Highlights`,
@@ -127,8 +133,6 @@ export function SummaryPage({ tripId }: { tripId: number }) {
     );
   }
 
-  const units = user?.preferredUnits ?? 'mi';
-  const currency = user?.currency ?? 'USD';
   const budgetDiff = trip.spentTotal - trip.totalBudget;
 
   return (
@@ -224,13 +228,19 @@ export function SummaryPage({ tripId }: { tripId: number }) {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-ink-secondary">Actual Distance (miles)</label>
+              <label className="block text-xs font-medium text-ink-secondary">
+                Actual Distance ({units === 'km' ? 'km' : 'miles'})
+              </label>
               <input
                 type="number"
                 step="0.1"
                 value={actualDistance}
                 onChange={(e) => setActualDistance(e.target.value)}
-                placeholder={String(trip.totalDistanceMi)}
+                placeholder={String(
+                  units === 'km'
+                    ? Math.round(trip.totalDistanceMi * 1.60934 * 10) / 10
+                    : trip.totalDistanceMi,
+                )}
                 className="mt-1 w-full rounded-lg border border-border-strong px-3 py-2 font-mono text-sm tabular-nums outline-none focus:border-spruce"
               />
             </div>

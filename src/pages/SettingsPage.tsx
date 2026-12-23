@@ -2,12 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Save } from 'lucide-react';
 import { AppShell } from '../components/AppShell.tsx';
 import { useAuth } from '../lib/auth-context.tsx';
-import { useRouter } from '../lib/router.tsx';
 import type { UserProfileDTO } from '../lib/types.ts';
 
 export function SettingsPage() {
-  const { authFetch, user, providers, isAuthenticated, loading: authLoading, setUser } = useAuth();
-  const { navigate } = useRouter();
+  const { authFetch, user, providers, setUser } = useAuth();
 
   const [name, setName] = useState(user?.name ?? '');
   const [vehicleName, setVehicleName] = useState(user?.vehicleName ?? '');
@@ -23,12 +21,6 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      navigate('/login', { replace: true });
-    }
-  }, [authLoading, isAuthenticated, navigate]);
 
   useEffect(() => {
     if (user) {

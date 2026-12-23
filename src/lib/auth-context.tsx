@@ -1,11 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
-import {
-  firebaseAuth,
-  loginWithGooglePopup,
-  logoutFirebase,
-  requestPasswordReset,
-} from './firebase.ts';
 import type { UserProfileDTO } from './types.ts';
 
 export interface ProviderStatus {
@@ -21,12 +14,6 @@ interface AuthContextValue {
   loading: boolean;
   isAuthenticated: boolean;
   authFetch: (input: string, init?: RequestInit) => Promise<Response>;
-  signInDemo: () => Promise<void>;
-  signInGoogle: () => Promise<void>;
-  signInEmail: (email: string, password: string) => Promise<void>;
-  signUpEmail: (name: string, email: string, password: string) => Promise<void>;
-  resetPassword: (email: string) => Promise<void>;
-  signOutUser: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   setUser: (u: UserProfileDTO | null) => void;
 }
@@ -44,23 +31,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [providers, setProviders] = useState<ProviderStatus>(DEFAULT_PROVIDERS);
   const [loading, setLoading] = useState(true);
-  // Session token (email or demo) stays strictly in JS memory (never localStorage/sessionStorage)
+  // Signed workspace bearer token stays strictly in JS memory (never localStorage/sessionStorage)
   const sessionTokenRef = useRef<string | null>(null);
+  const bootstrapPromiseRef = useRef<Promise<string | null> | null>(null);
 
-  const getBearerToken = useCallback(async (): Promise<string | null> => {
+  const ensureWorkspaceSession = useCallback(async (): Promise<string | null> => {
     if (sessionTokenRef.current) return sessionTokenRef.current;
-    await firebaseAuth.authStateReady();
-    if (firebaseAuth.currentUser) {
-      return firebaseAuth.currentUser.getIdToken();
-    }
-    return null;
+    if (bootstrapPromiseRef.current) return bootstrapPromiseRef.current;
+
+    const promise = (async () => {
+      try {
+        const res = await fetch('/api/auth/demo', { method: 'POST' });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { token: string; user: UserProfileDTO };
+        sessionTokenRef.current = data.token;
+        setUser(data.user);
+
+        const meRes = await fetch('/api/me', {
+          headers: { Authorization: `Bearer ${data.token}` },
+        });
+        if (meRes.ok) {
+          const meData = (await meRes.json()) as { user: UserProfileDTO; providers: ProviderStatus };
+          setUser(meData.user);
+          setProviders(meData.providers);
+        }
+        return data.token;
+      } catch (err) {
+        console.error('Failed initializing workspace session:', err);
+        return null;
+      } finally {
+        setLoading(false);
+        bootstrapPromiseRef.current = null;
+      }
+    })();
+
+    bootstrapPromiseRef.current = promise;
+    return promise;
   }, []);
+
+  useEffect(() => {
+    ensureWorkspaceSession();
+  }, [ensureWorkspaceSession]);
 
   const authFetch = useCallback(
     async (input: string, init: RequestInit = {}): Promise<Response> => {
-      const token = await getBearerToken();
+      const token = await ensureWorkspaceSession();
       if (!token) {
-        throw new Error('Please sign in to continue.');
+        throw new Error('Could not connect to workspace.');
       }
       const headers = new Headers(init.headers);
       headers.set('Authorization', `Bearer ${token}`);
@@ -69,7 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return fetch(input, { ...init, headers });
     },
-    [getBearerToken],
+    [ensureWorkspaceSession],
   );
 
   const refreshProfile = useCallback(async () => {
@@ -79,112 +96,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const data = (await res.json()) as { user: UserProfileDTO; providers: ProviderStatus };
         setUser(data.user);
         setProviders(data.providers);
-      } else {
-        setUser(null);
       }
     } catch {
-      setUser(null);
+      // Keep existing state on transient errors
     }
   }, [authFetch]);
-
-  useEffect(() => {
-    const unsub = onAuthStateChanged(firebaseAuth, async (fbUser) => {
-      if (fbUser && !sessionTokenRef.current) {
-        try {
-          const token = await fbUser.getIdToken();
-          const res = await fetch('/api/me', {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (res.ok) {
-            const data = (await res.json()) as { user: UserProfileDTO; providers: ProviderStatus };
-            setUser(data.user);
-            setProviders(data.providers);
-          }
-        } catch (err) {
-          console.error('Failed loading user profile:', err);
-        }
-      } else if (!sessionTokenRef.current) {
-        setUser(null);
-      }
-      setLoading(false);
-    });
-    return () => unsub();
-  }, []);
-
-  const signInDemo = useCallback(async () => {
-    const res = await fetch('/api/auth/demo', { method: 'POST' });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(data.error || 'Could not start demo session.');
-    }
-    const data = (await res.json()) as { token: string; user: UserProfileDTO };
-    sessionTokenRef.current = data.token;
-    setUser(data.user);
-    fetch('/api/me', { headers: { Authorization: `Bearer ${data.token}` } })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { providers?: ProviderStatus } | null) => {
-        if (d?.providers) setProviders(d.providers);
-      })
-      .catch(() => undefined);
-  }, []);
-
-  const signInGoogle = useCallback(async () => {
-    sessionTokenRef.current = null;
-    await loginWithGooglePopup();
-    await refreshProfile();
-  }, [refreshProfile]);
-
-  const signInEmail = useCallback(async (email: string, password: string) => {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      token?: string;
-      user?: UserProfileDTO;
-      providers?: ProviderStatus;
-      error?: string;
-    };
-    if (!res.ok || !data.token || !data.user) {
-      throw new Error(data.error || 'Could not sign in. Please check your email and password.');
-    }
-    sessionTokenRef.current = data.token;
-    setUser(data.user);
-    if (data.providers) setProviders(data.providers);
-  }, []);
-
-  const signUpEmail = useCallback(async (name: string, email: string, password: string) => {
-    const res = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, password }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      token?: string;
-      user?: UserProfileDTO;
-      providers?: ProviderStatus;
-      error?: string;
-    };
-    if (!res.ok || !data.token || !data.user) {
-      throw new Error(data.error || 'Could not create account. Please try again.');
-    }
-    sessionTokenRef.current = data.token;
-    setUser(data.user);
-    if (data.providers) setProviders(data.providers);
-  }, []);
-
-  const resetPassword = useCallback(async (email: string) => {
-    await requestPasswordReset(email);
-  }, []);
-
-  const signOutUser = useCallback(async () => {
-    sessionTokenRef.current = null;
-    setUser(null);
-    if (firebaseAuth.currentUser) {
-      await logoutFirebase();
-    }
-  }, []);
 
   return (
     <AuthContext.Provider
@@ -194,12 +110,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         isAuthenticated: Boolean(user),
         authFetch,
-        signInDemo,
-        signInGoogle,
-        signInEmail,
-        signUpEmail,
-        resetPassword,
-        signOutUser,
         refreshProfile,
         setUser,
       }}

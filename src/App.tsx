@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { AuthProvider } from './lib/auth-context.tsx';
 import { RouterProvider, useRouter } from './lib/router.tsx';
 import { LandingPage } from './pages/LandingPage.tsx';
-import { AuthPage } from './pages/AuthPages.tsx';
 import { DashboardPage } from './pages/DashboardPage.tsx';
 import { PlannerPage } from './pages/PlannerPage.tsx';
 import { ManagePage } from './pages/ManagePage.tsx';
@@ -16,12 +15,6 @@ function RouteSwitch() {
   switch (route.page) {
     case 'landing':
       return <LandingPage />;
-    case 'login':
-      return <AuthPage mode="login" />;
-    case 'signup':
-      return <AuthPage mode="signup" />;
-    case 'forgot-password':
-      return <AuthPage mode="forgot-password" />;
     case 'dashboard':
       return <DashboardPage />;
     case 'planner':

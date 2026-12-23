@@ -17,6 +17,7 @@ import {
   Sun,
   Trash2,
   Unlock,
+  Users,
   X,
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell.tsx';
@@ -38,7 +39,7 @@ const DIETARY_OPTIONS = ['Vegetarian', 'Vegan', 'Gluten-Free', 'Local Seafood', 
 const MOOD_OPTIONS = ['Scenic Coast', 'Golden Hour', 'Slow Morning', 'Easy Trails', 'Range Buffer'];
 
 export function PlannerPage({ tripId }: { tripId: number }) {
-  const { authFetch, user, isAuthenticated, loading: authLoading } = useAuth();
+  const { authFetch, user } = useAuth();
   const { navigate } = useRouter();
 
   const [trip, setTrip] = useState<TripDetailDTO | null>(null);
@@ -62,19 +63,12 @@ export function PlannerPage({ tripId }: { tripId: number }) {
   // Benchmark modal
   const [benchmarkData, setBenchmarkData] = useState<BenchmarkResultDTO | null>(null);
 
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      navigate('/login', { replace: true });
-    }
-  }, [authLoading, isAuthenticated, navigate]);
-
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4000);
   };
 
   useEffect(() => {
-    if (!isAuthenticated) return;
     setLoading(true);
     setError(null);
     authFetch(`/api/trips/${tripId}`)
@@ -96,7 +90,7 @@ export function PlannerPage({ tripId }: { tripId: number }) {
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed loading trip.'))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, isAuthenticated]);
+  }, [tripId]);
 
   const activeDay = trip?.days.find((d) => d.id === activeDayId) ?? trip?.days[0] ?? null;
   const units = user?.preferredUnits ?? 'mi';
@@ -218,17 +212,21 @@ export function PlannerPage({ tripId }: { tripId: number }) {
     }
   };
 
-  const handlePacingChange = async (maxDriveBlockMin: number) => {
+  const handlePacingChange = async (patch: { maxDriveBlockMin?: number; restCadenceMin?: number }) => {
     if (!trip) return;
     try {
       const res = await authFetch(`/api/trips/${tripId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ maxDriveBlockMin }),
+        body: JSON.stringify(patch),
       });
       if (!res.ok) return;
       const data = (await res.json()) as { trip: TripDetailDTO };
       setTrip(data.trip);
-      showToast(`Updated max driving block to ${maxDriveBlockMin} min.`);
+      if (patch.maxDriveBlockMin !== undefined) {
+        showToast(`Updated max driving block to ${patch.maxDriveBlockMin} min.`);
+      } else if (patch.restCadenceMin !== undefined) {
+        showToast(`Updated rest cadence to ${patch.restCadenceMin} min.`);
+      }
     } catch {
       setError('Could not update pacing.');
     }
@@ -409,7 +407,7 @@ export function PlannerPage({ tripId }: { tripId: number }) {
               <span>Max drive block:</span>
               <select
                 value={trip.maxDriveBlockMin}
-                onChange={(e) => handlePacingChange(Number(e.target.value))}
+                onChange={(e) => handlePacingChange({ maxDriveBlockMin: Number(e.target.value) })}
                 className="rounded border border-border-strong bg-white px-2 py-1 font-mono text-xs text-ink outline-none"
               >
                 <option value={90}>90m</option>
@@ -418,6 +416,20 @@ export function PlannerPage({ tripId }: { tripId: number }) {
                 <option value={150}>150m</option>
                 <option value={180}>180m</option>
                 <option value={210}>210m</option>
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <span>Rest cadence:</span>
+              <select
+                value={trip.restCadenceMin}
+                onChange={(e) => handlePacingChange({ restCadenceMin: Number(e.target.value) })}
+                className="rounded border border-border-strong bg-white px-2 py-1 font-mono text-xs text-ink outline-none"
+              >
+                <option value={10}>10m</option>
+                <option value={15}>15m</option>
+                <option value={20}>20m</option>
+                <option value={30}>30m</option>
+                <option value={45}>45m</option>
               </select>
             </label>
           </div>
@@ -625,9 +637,15 @@ export function PlannerPage({ tripId }: { tripId: number }) {
                                 <Clock className="h-3 w-3" />
                                 {stop.hoursMatchArrival ? 'Hours Match Window' : 'Check Hours'}
                               </span>
-                              <span className="inline-flex items-center gap-1 text-ink-secondary">
-                                <CheckCircle2 className="h-3 w-3 text-spruce" />
-                                Route Checked
+                              <span
+                                className={`inline-flex items-center gap-1 ${
+                                  stop.routeChecked ? 'text-ink-secondary' : 'text-caution font-medium'
+                                }`}
+                              >
+                                <CheckCircle2
+                                  className={`h-3 w-3 ${stop.routeChecked ? 'text-spruce' : 'text-caution'}`}
+                                />
+                                {stop.routeChecked ? 'Route Checked' : 'Route Pending'}
                               </span>
                             </div>
 
@@ -684,6 +702,18 @@ export function PlannerPage({ tripId }: { tripId: number }) {
                         </div>
 
                         <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleStopPatch(stop.id, { driverHandoff: !stop.driverHandoff })}
+                            className={`rounded p-1 cursor-pointer ${
+                              stop.driverHandoff
+                                ? 'bg-spruce-soft text-spruce'
+                                : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink'
+                            }`}
+                            title={stop.driverHandoff ? 'Clear driver handoff marker' : 'Mark driver handoff'}
+                          >
+                            <Users className="h-3.5 w-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleStopPatch(stop.id, { isLocked: !stop.isLocked })}

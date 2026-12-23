@@ -23,15 +23,14 @@ import {
 import { AppShell } from '../components/AppShell.tsx';
 import { TripNav } from '../components/TripNav.tsx';
 import { useAuth } from '../lib/auth-context.tsx';
-import { Link, useRouter } from '../lib/router.tsx';
+import { Link } from '../lib/router.tsx';
 import { formatMoney } from '../lib/format.ts';
 import type { TripDetailDTO } from '../lib/types.ts';
 
 const EXPENSE_CATEGORIES = ['fuel', 'food', 'lodging', 'tolls', 'activities'] as const;
 
 export function ManagePage({ tripId }: { tripId: number }) {
-  const { authFetch, user, isAuthenticated, loading: authLoading } = useAuth();
-  const { navigate } = useRouter();
+  const { authFetch, user } = useAuth();
 
   const [trip, setTrip] = useState<TripDetailDTO | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,8 +42,9 @@ export function ManagePage({ tripId }: { tripId: number }) {
   const [expCat, setExpCat] = useState<(typeof EXPENSE_CATEGORIES)[number]>('food');
   const [expEst, setExpEst] = useState('');
   const [expActual, setExpActual] = useState('');
-  const [expPaidBy, setExpPaidBy] = useState(user?.name ?? 'Maya Lin');
+  const [expPaidBy, setExpPaidBy] = useState(user?.name ?? '');
   const [expNote, setExpNote] = useState('');
+  const [confirmRollbackId, setConfirmRollbackId] = useState<number | null>(null);
 
   // Collaborator form
   const [collabName, setCollabName] = useState('');
@@ -56,13 +56,12 @@ export function ManagePage({ tripId }: { tripId: number }) {
   const [shareBudget, setShareBudget] = useState(false);
 
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      navigate('/login', { replace: true });
+    if (user?.name && !expPaidBy) {
+      setExpPaidBy(user.name);
     }
-  }, [authLoading, isAuthenticated, navigate]);
+  }, [user?.name, expPaidBy]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
     setLoading(true);
     authFetch(`/api/trips/${tripId}`)
       .then(async (r) => {
@@ -73,7 +72,7 @@ export function ManagePage({ tripId }: { tripId: number }) {
       .catch((err) => setError(err instanceof Error ? err.message : 'Load failed.'))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, isAuthenticated]);
+  }, [tripId]);
 
   const units = user?.preferredUnits ?? 'mi';
   const currency = user?.currency ?? 'USD';
@@ -161,8 +160,8 @@ export function ManagePage({ tripId }: { tripId: number }) {
     }
   };
 
-  const handleRollback = async (versionId: number, versionNum: number) => {
-    if (!window.confirm(`Roll back this corridor to v${versionNum}?`)) return;
+  const handleRollback = async (versionId: number) => {
+    setConfirmRollbackId(null);
     const res = await authFetch(`/api/trips/${tripId}/versions/${versionId}/rollback`, {
       method: 'POST',
     });
@@ -558,16 +557,34 @@ export function ManagePage({ tripId }: { tripId: number }) {
                         {ver.authorName} · {new Date(ver.createdAt).toLocaleString()}
                       </p>
                     </div>
-                    {idx > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRollback(ver.id, ver.versionNumber)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border-strong px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-subtle cursor-pointer"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>Rollback</span>
-                      </button>
-                    )}
+                    {idx > 0 &&
+                      (confirmRollbackId === ver.id ? (
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleRollback(ver.id)}
+                            className="rounded-lg bg-spruce px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-spruce-hover cursor-pointer"
+                          >
+                            Confirm v{ver.versionNumber}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRollbackId(null)}
+                            className="rounded-lg border border-border-strong px-2 py-1.5 text-xs text-ink-secondary hover:bg-surface-subtle cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRollbackId(ver.id)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border-strong px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-subtle cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Rollback</span>
+                        </button>
+                      ))}
                   </div>
                 </div>
               ))}

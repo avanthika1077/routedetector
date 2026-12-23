@@ -4,7 +4,7 @@ CorridorAI is a full-stack road trip planner built with React, TypeScript, Tailw
 
 ## Architecture Overview
 
-- **Frontend (`src/`)**: React 19 SPA with History API routing covering `/`, `/login`, `/signup`, `/forgot-password`, `/dashboard`, `/trips/:id/planner`, `/trips/:id/manage`, `/trips/:id/summary`, `/live/:token`, and `/settings`.
+- **Frontend (`src/`)**: React 19 SPA with History API routing covering `/`, `/dashboard`, `/trips/:id/planner`, `/trips/:id/manage`, `/trips/:id/summary`, `/live/:token`, and `/settings`.
 - **Backend (`server.ts`)**: Express server hosting Vite in development and static assets in production, with Zod-validated REST APIs under `/api/*`, server-side ownership checks on every trip mutation, and atomic user sync into PostgreSQL.
 - **Database (`src/db/schema.ts`)**: Normalized PostgreSQL schema managed with Drizzle ORM:
   - `users` (profile, default vehicle, range buffer, dietary tags, units, currency, pacing)
@@ -27,7 +27,7 @@ CorridorAI is a full-stack road trip planner built with React, TypeScript, Tailw
 
 ## Key Engineering Trade-offs
 
-- **Auth Strategy**: Supports real Google Sign-In via Firebase Auth (verified server-side via `firebase-admin` `verifyIdToken`) alongside a signed, server-verified, in-memory **Demo Traveler** token (`POST /api/auth/demo`) so reviewers can test full PostgreSQL persistence with one click without storing tokens in `localStorage`.
+- **Workspace Session**: Automatically initializes a signed, server-verified, in-memory workspace token (`POST /api/auth/demo`) on load so users land straight in the planner with full PostgreSQL persistence and no sign-in screen. Backend routes under `/api/auth/*` remain available if multi-user sign-in is added later.
 - **Map Resilience**: Uses `@vis.gl/react-google-maps` with `AdvancedMarker`, `mapId="DEMO_MAP_ID"`, and `Route.computeRoutes()` when a valid `VITE_GOOGLE_MAPS_API_KEY` is active, and gracefully falls back to an interactive SVG corridor schematic when offline or quota-limited.
 - **Data Provenance**: Server-side Places API (New) and Gemini calls run through clean adapter layers that clearly distinguish live API results from labeled sample corridor candidates when external keys or quotas are unavailable.
 
